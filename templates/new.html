@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Add record{% endblock %}
+{% block main %}
+<div class="pagehead"><div><p class="eyebrow">Ten kinds of record</p><h1>What would you like to add?</h1></div></div>
+<section class="choices">
+  {% for kind, t in types.items() %}
+  <a class="choice reveal" href="{{ url_for('add', kind=kind, child=child) }}"><i class="{{ t.colour }}">{{ t.title[0] }}</i><h3>{{ t.title }}</h3><p>{{ t.about }}</p></a>
+  {% endfor %}
+</section>
+{% endblock %}

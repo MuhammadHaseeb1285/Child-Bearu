@@ -1,0 +1,50 @@
+[
+  {
+    "id": 1,
+    "child_ids": [
+      2,
+      5,
+      6,
+      8
+    ],
+    "session_date": "2026-12-13",
+    "session_details": "Team game on sharing and taking turns.",
+    "created_at": "2026-12-13T10:00:00"
+  },
+  {
+    "id": 2,
+    "child_ids": [
+      6,
+      7,
+      8,
+      9
+    ],
+    "session_date": "2026-11-26",
+    "session_details": "Story circle: talking about feeling safe.",
+    "created_at": "2026-11-26T10:00:00"
+  },
+  {
+    "id": 3,
+    "child_ids": [
+      1,
+      2,
+      6,
+      9
+    ],
+    "session_date": "2026-11-09",
+    "session_details": "Gardening morning in the courtyard.",
+    "created_at": "2026-11-09T10:00:00"
+  },
+  {
+    "id": 4,
+    "child_ids": [
+      2,
+      4,
+      8,
+      9
+    ],
+    "session_date": "2026-10-23",
+    "session_details": "Hygiene and health awareness activity.",
+    "created_at": "2026-10-23T10:00:00"
+  }
+]

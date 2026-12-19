@@ -1,0 +1,23 @@
+[
+  {
+    "id": 1,
+    "visit_date": "2026-12-09",
+    "officer": "Officer Saima",
+    "notes": "Routine visit. Records reviewed.",
+    "created_at": "2026-12-09T10:00:00"
+  },
+  {
+    "id": 2,
+    "visit_date": "2026-10-25",
+    "officer": "Officer Saima",
+    "notes": "Routine visit. Records reviewed.",
+    "created_at": "2026-10-25T10:00:00"
+  },
+  {
+    "id": 3,
+    "visit_date": "2026-09-10",
+    "officer": "Officer Saima",
+    "notes": "Routine visit. Records reviewed.",
+    "created_at": "2026-09-10T10:00:00"
+  }
+]

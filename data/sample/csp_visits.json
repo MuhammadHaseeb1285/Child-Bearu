@@ -1,0 +1,23 @@
+[
+  {
+    "id": 1,
+    "visit_date": "2026-11-25",
+    "officer": "Officer Asad",
+    "notes": "Routine visit. Records reviewed.",
+    "created_at": "2026-11-25T10:00:00"
+  },
+  {
+    "id": 2,
+    "visit_date": "2026-10-11",
+    "officer": "Officer Asad",
+    "notes": "Routine visit. Records reviewed.",
+    "created_at": "2026-10-11T10:00:00"
+  },
+  {
+    "id": 3,
+    "visit_date": "2026-08-27",
+    "officer": "Officer Asad",
+    "notes": "Routine visit. Records reviewed.",
+    "created_at": "2026-08-27T10:00:00"
+  }
+]

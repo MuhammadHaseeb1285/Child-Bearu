@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}{{ info.title }}{% endblock %}
+{% block main %}
+<div class="pagehead"><div><p class="eyebrow">{{ 'Editing record ' ~ editing if editing else 'New record' }}</p><h1>{{ info.title }}</h1><p class="hint">{{ info.about }}</p></div>
+  <a class="btn ghost" href="{{ url_for('records', kind=kind) if editing else url_for('new') }}">Back</a></div>
+<form method="post" enctype="multipart/form-data" class="record" novalidate>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if errors %}<p class="toast bad inline">Please check the highlighted fields.</p>{% endif %}
+  {% for heading, group in info.sections %}
+  <fieldset class="card">
+    <legend>{{ heading }}</legend>
+    <div class="fields">
+      {% for f in group %}
+      {% set v = values.get(f.name) %}
+      <div class="field {{ 'full' if f.type in ('long', 'many', 'children', 'photo') }} {{ 'wrong' if errors[f.name] }}">
+        <span class="label">{% if f.type not in ('many', 'children') %}<label for="{{ f.name }}">{{ f.label }}</label>{% else %}{{ f.label }}{% endif %}{% if not f.required %} <small>optional</small>{% endif %}</span>
+        {% if f.type == 'long' %}<textarea id="{{ f.name }}" name="{{ f.name }}" rows="3" maxlength="1000">{{ v or '' }}</textarea>
+        {% elif f.type == 'choice' %}<select id="{{ f.name }}" name="{{ f.name }}"><option value="">Choose…</option>{% for o in f.options %}<option {{ 'selected' if v == o }}>{{ o }}</option>{% endfor %}</select>
+        {% elif f.type == 'child' %}<select id="{{ f.name }}" name="{{ f.name }}"><option value="">Choose a child…</option>{% for c in children %}<option value="{{ c.id }}" {{ 'selected' if v|string == c.id|string }}>{{ c.child_name }} (child of {{ c.father_name }})</option>{% endfor %}</select>
+        {% elif f.type == 'children' %}<div class="pills">{% for c in children %}<label><input type="checkbox" name="{{ f.name }}" value="{{ c.id }}" {{ 'checked' if c.id in (v or []) }}><span>{{ c.child_name }}</span></label>{% endfor %}</div>
+        {% elif f.type == 'many' %}<div class="pills">{% for o in f.options %}<label><input type="checkbox" name="{{ f.name }}" value="{{ o }}" {{ 'checked' if o in (v or []) }}><span>{{ o }}</span></label>{% endfor %}</div>
+        {% elif f.type == 'photo' %}<label class="drop"><input type="file" id="{{ f.name }}" name="{{ f.name }}" accept="image/png,image/jpeg,image/webp" data-preview><span>{{ 'Choose a new picture to replace the current one' if v else 'JPG, PNG or WEBP, up to 5 MB. Only signed-in staff can see it.' }}</span><img alt="" hidden></label>
+        {% else %}<input id="{{ f.name }}" name="{{ f.name }}" type="{{ f.type }}" value="{{ v if v is not none else '' }}" {% if f.type == 'date' %}max="{{ today }}"{% elif f.type == 'number' %}min="0" max="30"{% else %}maxlength="120"{% endif %}>{% endif %}
+        {% if errors[f.name] %}<em>{{ errors[f.name] }}</em>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </fieldset>
+  {% endfor %}
+  <div class="save"><button class="btn big">{{ 'Save changes' if editing else 'Save ' ~ info.one }}</button></div>
+</form>
+{% endblock %}

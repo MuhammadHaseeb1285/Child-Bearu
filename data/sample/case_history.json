@@ -1,0 +1,162 @@
+[
+  {
+    "id": 1,
+    "child_id": 1,
+    "gender": "Boy",
+    "age": 9,
+    "admission_source": "Police Referral",
+    "abuse_status": "Neglect",
+    "parental_status": "Both living",
+    "siblings_in_cpi": "None",
+    "duration": "Ongoing",
+    "family_history": "Large household with financial strain.",
+    "medical_history": "No long-term illness. Vaccinations checked.",
+    "psychological_history": "Some worry at night; responds well to routine.",
+    "therapeutic_history": [
+      "Psychoeducation",
+      "Clinical Interview",
+      "Life Skill Training"
+    ],
+    "created_at": "2026-01-31T10:00:00"
+  },
+  {
+    "id": 2,
+    "child_id": 2,
+    "gender": "Girl",
+    "age": 7,
+    "admission_source": "Family Referral",
+    "abuse_status": "Neglect",
+    "parental_status": "Both living",
+    "siblings_in_cpi": "None",
+    "duration": "Ongoing",
+    "family_history": "Large household with financial strain.",
+    "medical_history": "No long-term illness. Vaccinations checked.",
+    "psychological_history": "Some worry at night; responds well to routine.",
+    "therapeutic_history": [
+      "Clinical Interview",
+      "Rapport Building",
+      "Life Skill Training"
+    ],
+    "created_at": "2026-03-02T10:00:00"
+  },
+  {
+    "id": 3,
+    "child_id": 3,
+    "gender": "Boy",
+    "age": 11,
+    "admission_source": "Police Referral",
+    "abuse_status": "Neglect",
+    "parental_status": "Both living",
+    "siblings_in_cpi": "None",
+    "duration": "Ongoing",
+    "family_history": "Large household with financial strain.",
+    "medical_history": "No long-term illness. Vaccinations checked.",
+    "psychological_history": "Some worry at night; responds well to routine.",
+    "therapeutic_history": [
+      "Life Skill Training",
+      "Clinical Interview",
+      "Psychoeducation"
+    ],
+    "created_at": "2026-04-09T10:00:00"
+  },
+  {
+    "id": 4,
+    "child_id": 4,
+    "gender": "Girl",
+    "age": 8,
+    "admission_source": "Family Referral",
+    "abuse_status": "Neglect",
+    "parental_status": "Both living",
+    "siblings_in_cpi": "None",
+    "duration": "Ongoing",
+    "family_history": "Large household with financial strain.",
+    "medical_history": "No long-term illness. Vaccinations checked.",
+    "psychological_history": "Some worry at night; responds well to routine.",
+    "therapeutic_history": [
+      "Rapport Building",
+      "Life Skill Training",
+      "Psychoeducation"
+    ],
+    "created_at": "2026-05-27T10:00:00"
+  },
+  {
+    "id": 5,
+    "child_id": 5,
+    "gender": "Boy",
+    "age": 6,
+    "admission_source": "Police Referral",
+    "abuse_status": "Neglect",
+    "parental_status": "Both living",
+    "siblings_in_cpi": "None",
+    "duration": "Ongoing",
+    "family_history": "Large household with financial strain.",
+    "medical_history": "No long-term illness. Vaccinations checked.",
+    "psychological_history": "Some worry at night; responds well to routine.",
+    "therapeutic_history": [
+      "Support Therapy",
+      "Life Skill Training",
+      "Clinical Interview"
+    ],
+    "created_at": "2026-06-20T10:00:00"
+  },
+  {
+    "id": 6,
+    "child_id": 6,
+    "gender": "Girl",
+    "age": 12,
+    "admission_source": "Police Referral",
+    "abuse_status": "Neglect",
+    "parental_status": "Both living",
+    "siblings_in_cpi": "None",
+    "duration": "Ongoing",
+    "family_history": "Large household with financial strain.",
+    "medical_history": "No long-term illness. Vaccinations checked.",
+    "psychological_history": "Some worry at night; responds well to routine.",
+    "therapeutic_history": [
+      "Psychoeducation",
+      "Support Therapy",
+      "Life Skill Training"
+    ],
+    "created_at": "2026-07-29T10:00:00"
+  },
+  {
+    "id": 7,
+    "child_id": 7,
+    "gender": "Boy",
+    "age": 10,
+    "admission_source": "Family Referral",
+    "abuse_status": "Neglect",
+    "parental_status": "Both living",
+    "siblings_in_cpi": "None",
+    "duration": "Ongoing",
+    "family_history": "Large household with financial strain.",
+    "medical_history": "No long-term illness. Vaccinations checked.",
+    "psychological_history": "Some worry at night; responds well to routine.",
+    "therapeutic_history": [
+      "Psychoeducation",
+      "Rapport Building",
+      "Life Skill Training"
+    ],
+    "created_at": "2026-08-27T10:00:00"
+  },
+  {
+    "id": 8,
+    "child_id": 8,
+    "gender": "Girl",
+    "age": 9,
+    "admission_source": "Family Referral",
+    "abuse_status": "Neglect",
+    "parental_status": "Both living",
+    "siblings_in_cpi": "None",
+    "duration": "Ongoing",
+    "family_history": "Large household with financial strain.",
+    "medical_history": "No long-term illness. Vaccinations checked.",
+    "psychological_history": "Some worry at night; responds well to routine.",
+    "therapeutic_history": [
+      "Clinical Interview",
+      "Rapport Building",
+      "Support Therapy"
+    ],
+    "created_at": "2026-09-20T10:00:00"
+  }
+]

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · Child Bearu</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="{% block body %}{% endblock %}">
+<header class="top">
+  <a class="brand" href="{{ url_for('overview') if user else url_for('home') }}">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#0f6b66"/><path d="M20 33V19" stroke="#fbf6ee" stroke-width="3" stroke-linecap="round"/><path d="M20 22C12 23 9 17 9 12c7-1 11 3 11 10z" fill="#f2a33c"/><path d="M20 19c0-7 5-11 11-10 0 6-4 11-11 10z" fill="#9fc79a"/></svg>
+    <span>Child Bearu</span>
+  </a>
+  {% if user %}
+  <nav>
+    <a href="{{ url_for('overview') }}" class="{{ 'on' if request.endpoint == 'overview' }}">Overview</a>
+    <a href="{{ url_for('children') }}" class="{{ 'on' if request.endpoint in ('children', 'child') }}">Children</a>
+    <a href="{{ url_for('new') }}" class="{{ 'on' if request.endpoint in ('new', 'add') }}">Add record</a>
+    {% if user.role == 'admin' %}
+    <a href="{{ url_for('records', kind='child_registration') }}" class="{{ 'on' if request.endpoint in ('records', 'edit') }}">Records</a>
+    <a href="{{ url_for('staff') }}" class="{{ 'on' if request.endpoint == 'staff' }}">Staff{% if pending %}<i>{{ pending }}</i>{% endif %}</a>
+    {% endif %}
+  </nav>
+  <form method="post" action="{{ url_for('logout') }}" class="me">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <span class="face small">{{ user.username[0]|upper }}</span>
+    <button class="link">Sign out</button>
+  </form>
+  {% else %}
+  <nav></nav>
+  <div class="me"><a class="btn ghost" href="{{ url_for('login') }}">Staff sign in</a></div>
+  {% endif %}
+</header>
+<div class="toasts">
+  {% for category, message in get_flashed_messages(with_categories=true) %}<p class="toast {{ category }}">{{ message }}</p>{% endfor %}
+</div>
+<main>{% block main %}{% endblock %}</main>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

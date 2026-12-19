@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Children{% endblock %}
+{% block main %}
+<div class="pagehead"><div><p class="eyebrow">{{ children|length }} on record</p><h1>Children</h1></div><a class="btn" href="{{ url_for('add', kind='child_registration') }}">Admit a child</a></div>
+<div class="filters">
+  <input type="search" data-search="#kids" placeholder="Search by child or father's name">
+  <select data-place="#kids" aria-label="Place of admission"><option value="">All places</option>{% for p in places %}<option>{{ p }}</option>{% endfor %}</select>
+</div>
+<section class="kids" id="kids">
+  {% for c in children %}
+  <a class="kid reveal" href="{{ url_for('child', child_id=c.id) }}" data-text="{{ c.child_name }} {{ c.father_name }}" data-where="{{ c.admission_location }}">
+    <span class="cover c{{ c.id % 5 }}"></span>
+    {% if c.child_photo %}<img class="face large" src="{{ url_for('photo', name=c.child_photo) }}" alt="">{% else %}<span class="face large c{{ c.id % 5 }}">{{ c.child_name[0] }}</span>{% endif %}
+    <h3>{{ c.child_name }}</h3><p>Child of {{ c.father_name }}</p>
+    <dl><div><dt>Admitted</dt><dd>{{ pretty(c.admission_date) }}</dd></div><div><dt>From</dt><dd>{{ c.admission_location }}</dd></div><div><dt>Sessions</dt><dd>{{ sessions[c.id] }}</dd></div></dl>
+  </a>
+  {% endfor %}
+  <p class="empty none" hidden>No child matches that search.</p>
+</section>
+{% endblock %}

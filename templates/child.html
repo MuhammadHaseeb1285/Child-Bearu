@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}{{ child.child_name }}{% endblock %}
+{% block main %}
+<section class="profile">
+  {% if child.child_photo %}<img class="face huge" src="{{ url_for('photo', name=child.child_photo) }}" alt="Photograph of {{ child.child_name }}">{% else %}<span class="face huge c{{ child.id % 5 }}">{{ child.child_name[0] }}</span>{% endif %}
+  <div>
+    <p class="eyebrow">Case file {{ '%04d' % child.id }}</p>
+    <h1>{{ child.child_name }}</h1>
+    <p>Child of {{ child.father_name }} · Admitted {{ pretty(child.admission_date) }} from {{ child.admission_location }}</p>
+  </div>
+  <div>
+    <a class="btn" href="{{ url_for('new', child=child.id) }}">Add to this file</a>
+    {% if user.role == 'admin' %}<a class="btn ghost" href="{{ url_for('child_report', child_id=child.id) }}">Download case file (PDF)</a>{% endif %}
+  </div>
+</section>
+<ol class="steps">
+  {% for title, done, kind in steps %}<li class="{{ 'done' if done }}"><i>{{ '✓' if done else loop.index }}</i>{% if done %}<span>{{ title }}</span>{% else %}<a href="{{ url_for('add', kind=kind, child=child.id) }}">{{ title }}</a>{% endif %}</li>{% endfor %}
+</ol>
+<section class="timeline">
+  {% for item in timeline %}
+  <article class="reveal">
+    <i class="dot {{ item.type.colour }}"></i>
+    <time>{{ pretty(item.date) }}</time>
+    <div class="card">
+      <h3>{{ item.type.title }}</h3>
+      <p>{{ item.summary }}</p>
+      {% if item.record.outcomes %}<p><b>Outcome:</b> {{ item.record.outcomes }}</p>{% endif %}
+      {% if item.record.therapeutic_history %}<p>{% for t in item.record.therapeutic_history %}<span class="chip">{{ t }}</span>{% endfor %}</p>{% endif %}
+      {% if user.role == 'admin' %}<p class="small"><a href="{{ url_for('edit', kind=item.kind, record_id=item.id) }}">Edit</a> · <a href="{{ url_for('record_report', kind=item.kind, record_id=item.id) }}">PDF</a></p>{% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</section>
+{% endblock %}

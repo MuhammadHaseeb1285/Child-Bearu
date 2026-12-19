@@ -1,0 +1,5 @@
+.venv/
+venv/
+__pycache__/
+# real records, accounts, photos and the secret key stay on this computer
+data/live/

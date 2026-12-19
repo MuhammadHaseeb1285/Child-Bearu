@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ info.title }} records{% endblock %}
+{% block main %}
+<div class="pagehead"><div><p class="eyebrow">Admin · {{ rows|length }} records</p><h1>{{ info.title }}</h1></div>
+  <div><a class="btn" href="{{ url_for('add', kind=kind) }}">Add new</a><a class="btn ghost" href="{{ url_for('export', kind=kind) }}">Export CSV</a></div></div>
+<nav class="tabs">{% for k, t in types.items() %}<a href="{{ url_for('records', kind=k) }}" class="{{ 'on' if k == kind }}">{{ t.title }}</a>{% endfor %}</nav>
+<div class="filters"><input type="search" data-search="#rows" placeholder="Search these records"></div>
+<div class="card table">
+  <table>
+    <thead><tr><th>About</th><th>Date</th>{% for c in columns %}<th>{{ c }}</th>{% endfor %}<th></th></tr></thead>
+    <tbody id="rows">
+      {% for r in rows %}
+      <tr data-text="{{ r.subject }} {{ r.cells|join(' ') }} {{ pretty(r.date) }}">
+        <td><b>{{ r.subject }}</b></td><td>{{ pretty(r.date) }}</td>{% for c in r.cells %}<td>{{ c }}</td>{% endfor %}
+        <td class="acts"><a href="{{ url_for('edit', kind=kind, record_id=r.id) }}">Edit</a><a href="{{ url_for('record_report', kind=kind, record_id=r.id) }}">PDF</a>
+          <form method="post" action="{{ url_for('remove', kind=kind, record_id=r.id) }}" data-confirm="Delete this record?{{ ' All of this child’s records will be deleted too.' if kind == 'child_registration' }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link danger">Delete</button></form></td>
+      </tr>
+      {% else %}<tr><td colspan="6" class="empty">No records yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

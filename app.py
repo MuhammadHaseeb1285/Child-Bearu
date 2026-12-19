@@ -1,491 +1,498 @@
-from flask import Flask, render_template, request, redirect, url_for, flash, session, make_response, Response
-from werkzeug.utils import secure_filename
-from reportlab.lib.pagesizes import letter
-from reportlab.pdfgen import canvas
-import os
+"""Child Bearu: case records for a child care centre, stored in JSON files."""
+import csv
 import io
-from datetime import datetime
-from model.models import (
-    db,
-    ChildRegistration,
-    CaseHistory,
-    CounsellingSessions,
-    CpiVisits,
-    CspVisits,
-    FamilyCounselling,
-    GroupSessions,
-    IndividualSessions,
-    InitialAssessment,
-    StaffCounselling,
-    Users,
-)
+import os
+import re
+import secrets
+from collections import Counter
+from datetime import date, datetime, timedelta
+from functools import wraps
 
+from flask import Flask, abort, flash, g, redirect, render_template, request, send_file, send_from_directory, session, url_for
+from werkzeug.security import check_password_hash, generate_password_hash
+
+import reports
+import store
+from schema import TYPES, fields
+
+store.setup()
 app = Flask(__name__)
-app.secret_key = "your_secret_key"  # Replace with a secure key
 
-# IMPORTANT: Use the correct database name.
-app.config["SQLALCHEMY_DATABASE_URI"] = "mysql+pymysql://maria:haseeb@localhost/child_bearu"
-app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+key_file = store.LIVE / "secret.key"
+if not key_file.exists():
+    key_file.write_text(secrets.token_hex(32))
+app.config.update(SECRET_KEY=key_file.read_text(), MAX_CONTENT_LENGTH=5 * 1024 * 1024,
+                  SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=timedelta(hours=8))
 
-# Configure upload folder (ensure this directory exists)
-UPLOAD_FOLDER = os.path.join(os.getcwd(), "static", "uploads")
-if not os.path.exists(UPLOAD_FOLDER):
-    os.makedirs(UPLOAD_FOLDER)
-app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
+IMAGES = {b"\xff\xd8\xff": ".jpg", b"\x89PNG": ".png", b"RIFF": ".webp"}
+failures = {}
 
-# Initialize SQLAlchemy
-db.init_app(app)
 
-# Create tables if they do not exist
-with app.app_context():
-    db.create_all()
+# ---------- helpers ----------
+
+def users():
+    return store.load("users")
+
+
+def find_user(username):
+    return next((u for u in users() if u["username"].lower() == username.lower()), None)
+
+
+def has_admin():
+    return any(u["role"] == "admin" for u in users())
+
+
+def children_by_id():
+    return {c["id"]: c for c in store.load("child_registration")}
+
+
+def when(kind, record):
+    return (record.get(TYPES[kind]["date"]) or record.get("created_at") or "")[:10]
+
+
+def pretty(value):
+    try:
+        return datetime.strptime(value[:10], "%Y-%m-%d").strftime("%d %b %Y")
+    except (TypeError, ValueError):
+        return value or ""
+
+
+def show(field, record, kids):
+    """A field as readable text."""
+    value = record.get(field["name"])
+    if field["type"] == "child":
+        return kids.get(value, {}).get("child_name", "")
+    if field["type"] == "children":
+        return ", ".join(kids[i]["child_name"] for i in value or [] if i in kids)
+    if field["type"] == "many":
+        return ", ".join(value or [])
+    if field["type"] == "date":
+        return pretty(value)
+    return "" if value is None else str(value)
+
+
+def subject(kind, record, kids):
+    """What a record is about, for lists and timelines."""
+    if kind == "child_registration":
+        return record["child_name"]
+    if record.get("child_id") in kids:
+        return kids[record["child_id"]]["child_name"]
+    if kind == "group_sessions":
+        return show({"name": "child_ids", "type": "children"}, record, kids)
+    return record.get("family_name") or record.get("staff_role") or record.get("officer") or TYPES[kind]["title"]
+
+
+def summary(kind, record):
+    for name in ("session_details", "session_notes", "remarks", "psychological_history", "session_activity", "notes", "admission_location"):
+        if record.get(name):
+            return record[name]
+    return ""
+
+
+def activity(kids, child=None):
+    """Every record, newest first; for one child when given."""
+    items = []
+    for kind in TYPES:
+        for record in store.load(kind):
+            if child is not None:
+                mine = (record["id"] == child if kind == "child_registration"
+                        else record.get("child_id") == child or child in (record.get("child_ids") or []))
+                if not mine:
+                    continue
+            items.append({"kind": kind, "type": TYPES[kind], "id": record["id"], "date": when(kind, record),
+                          "subject": subject(kind, record, kids), "summary": summary(kind, record), "record": record})
+    return sorted(items, key=lambda i: (i["date"], i["record"].get("created_at", "")), reverse=True)
+
+
+def read_form(kind, existing=None):
+    """Validate the submitted form. Returns (values, errors)."""
+    values, errors, kids = {}, {}, children_by_id()
+    for field in fields(kind):
+        name, kind_of, required = field["name"], field["type"], field["required"]
+        if kind_of == "photo":
+            upload = request.files.get(name)
+            values[name] = (existing or {}).get(name)
+            if upload and upload.filename:
+                head = upload.stream.read(12)
+                upload.stream.seek(0)
+                suffix = next((ext for magic, ext in IMAGES.items() if head.startswith(magic)), None)
+                if suffix:
+                    values[name] = upload  # saved only once the whole form is valid
+                else:
+                    errors[name] = "Use a JPG, PNG or WEBP picture."
+            continue
+        if kind_of in ("many", "children"):
+            chosen = request.form.getlist(name)
+            if kind_of == "many":
+                values[name] = [v for v in chosen if v in field["options"]]
+            else:
+                values[name] = [int(v) for v in chosen if v.isdigit() and int(v) in kids]
+                if len(values[name]) < 2:
+                    errors[name] = "Choose at least two children."
+            continue
+        raw = request.form.get(name, "").strip()
+        values[name] = raw
+        if not raw:
+            if required:
+                errors[name] = "This is needed."
+            if kind_of in ("child", "number"):
+                values[name] = None
+        elif kind_of == "child":
+            if raw.isdigit() and int(raw) in kids:
+                values[name] = int(raw)
+            else:
+                errors[name] = "Choose a child from the list."
+        elif kind_of == "number":
+            if raw.isdigit() and int(raw) <= 30:
+                values[name] = int(raw)
+            else:
+                errors[name] = "Enter a whole number from 0 to 30."
+        elif kind_of == "date":
+            try:
+                if datetime.strptime(raw, "%Y-%m-%d").date() > date.today():
+                    errors[name] = "The date cannot be in the future."
+            except ValueError:
+                errors[name] = "Enter a real date."
+        elif kind_of == "choice" and raw not in field["options"]:
+            errors[name] = "Choose from the list."
+        elif len(raw) > (1000 if kind_of == "long" else 120):
+            errors[name] = "This is too long."
+    return values, errors
+
+
+def keep_photo(values):
+    upload = values.get("child_photo")
+    if upload is not None and not isinstance(upload, str):
+        head = upload.stream.read(12)
+        upload.stream.seek(0)
+        name = secrets.token_hex(12) + next(ext for magic, ext in IMAGES.items() if head.startswith(magic))
+        upload.save(store.PHOTOS / name)
+        values["child_photo"] = name
+
+
+# ---------- request hooks ----------
+
+@app.before_request
+def guard():
+    g.user = find_user(session.get("user", "")) if session.get("user") else None
+    if g.user and not g.user["active"]:
+        g.user = None
+    if request.method == "POST":
+        token = session.get("csrf")
+        if not token or not secrets.compare_digest(request.form.get("csrf", ""), token):
+            flash("That page had expired. Please try again.", "bad")
+            return redirect(request.path)
+
+
+@app.after_request
+def headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    if g.get("user"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.context_processor
+def shared():
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_hex(16)
+    pending = sum(not u["active"] for u in users()) if g.get("user") and g.user["role"] == "admin" else 0
+    return {"csrf": session["csrf"], "user": g.get("user"), "types": TYPES, "pretty": pretty, "pending": pending, "today": date.today().isoformat()}
+
+
+def signed_in(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not g.user:
+            flash("Please sign in first.", "bad")
+            return redirect(url_for("login"))
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def admin_only(view):
+    @wraps(view)
+    @signed_in
+    def wrapped(*args, **kwargs):
+        if g.user["role"] != "admin":
+            abort(403)
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def known(kind):
+    if kind not in TYPES:
+        abort(404)
+    return TYPES[kind]
+
+
+# ---------- public pages and accounts ----------
 
 @app.route("/")
 def home():
-    return redirect(url_for('login'))
+    return render_template("landing.html", counts={k: len(store.load(k)) for k in TYPES})
 
-@app.route("/login", methods=["GET", "POST"])
-def login():
+
+def check_new_account(username, password):
+    if not re.fullmatch(r"[A-Za-z0-9._-]{3,30}", username):
+        return "Use 3 to 30 letters, numbers, dots or dashes for the username."
+    if len(password) < 8:
+        return "The password needs at least 8 characters."
+    if find_user(username):
+        return "That username is taken."
+
+
+@app.route("/setup", methods=["GET", "POST"])
+def setup():
+    if has_admin():
+        return redirect(url_for("login"))
     if request.method == "POST":
-        username = request.form["username"]
-        password = request.form["password"]
+        password = request.form.get("password", "")
+        problem = check_new_account("admin", password)
+        if not problem:
+            store.add("users", {"username": "admin", "password": generate_password_hash(password), "role": "admin", "active": True})
+            flash("Admin account created. Sign in with the username admin.", "good")
+            return redirect(url_for("login"))
+        flash(problem, "bad")
+    return render_template("account.html", mode="setup")
 
-        # Check if user exists in the database
-        user = Users.query.filter_by(username=username).first()
-
-        if user and user.password == password:
-            session["user"] = username
-            # Assign role based on username
-            session["role"] = "admin" if username.lower() == "admin" else "user"
-            flash("Login Successful!", "success")
-
-            # Redirect based on role
-            if session["role"] == "admin":
-                return redirect(url_for("admin_dashboard"))
-            else:
-                return redirect(url_for("dashboard"))
-
-        flash("Invalid username or password!", "danger")
-
-    return render_template("login.html")  # Only show login page when needed
 
 @app.route("/register", methods=["GET", "POST"])
 def register():
-    # If already logged in, no need to see register page
-    if "user" in session:
-        return redirect(url_for("dashboard"))
-
+    if not has_admin():
+        return redirect(url_for("setup"))
     if request.method == "POST":
-        username = request.form["username"]
-        password = request.form["password"]
+        username, password = request.form.get("username", "").strip(), request.form.get("password", "")
+        problem = "That name is reserved." if username.lower() == "admin" else check_new_account(username, password)
+        if not problem:
+            store.add("users", {"username": username, "password": generate_password_hash(password), "role": "user", "active": False})
+            flash("Account requested. You can sign in once the admin approves it.", "good")
+            return redirect(url_for("login"))
+        flash(problem, "bad")
+    return render_template("account.html", mode="register")
 
-        # Prevent registration of an "admin" user manually
-        if username.lower() == "admin":
-            flash("Cannot register as 'admin'.", "danger")
-            return redirect(url_for("register"))
 
-        # Check if user already exists
-        existing_user = Users.query.filter_by(username=username).first()
-        if existing_user:
-            flash("Username already exists.", "danger")
-            return redirect(url_for("register"))
-
-        # Register the user with "user" role
-        new_user = Users(username=username, password=password, role="user")
-        db.session.add(new_user)
-        db.session.commit()
-        flash("Registered successfully! Please log in.", "success")
-        return redirect(url_for("login"))
-
-    return render_template("register.html")
-
-@app.route("/dashboard", methods=["GET", "POST"])
-def dashboard():
-    if "user" not in session:
-        return redirect(url_for("login"))
-
-    # Handle POST requests
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if not has_admin():
+        return redirect(url_for("setup"))
     if request.method == "POST":
-        print("POST request received!")  # Debugging print
-        form_type = request.form.get("form_type")
-        print("Form type:", form_type)  # Debugging print
+        username = request.form.get("username", "").strip()
+        now = datetime.now()
+        recent = [t for t in failures.get(username.lower(), []) if now - t < timedelta(minutes=5)]
+        user = find_user(username)
+        if len(recent) >= 5:
+            flash("Too many tries. Wait five minutes.", "bad")
+        elif not user or not check_password_hash(user["password"], request.form.get("password", "")):
+            failures[username.lower()] = recent + [now]
+            flash("Wrong username or password.", "bad")
+        elif not user["active"]:
+            flash("Your account is waiting for the admin to approve it.", "bad")
+        else:
+            session.clear()
+            session.permanent = True
+            session["user"] = user["username"]
+            failures.pop(username.lower(), None)
+            flash(f"Welcome, {user['username']}.", "good")
+            return redirect(url_for("overview"))
+    return render_template("account.html", mode="login")
 
-        try:
-            if form_type == "child_registration":
-                child_name = request.form["childName"]
-                father_name = request.form["fatherName"]
-                admission_date = datetime.strptime(request.form["admissionDate"], "%Y-%m-%d").date()
-                admission_location = request.form["admissionLocation"]
 
-                # Handle file upload
-                file = request.files.get("childPhoto")
-                if file and file.filename:
-                    filename = secure_filename(file.filename)
-                    file_path = os.path.join(app.config["UPLOAD_FOLDER"], filename)
-                    file.save(file_path)
-                else:
-                    filename = None
-                    file_path = None
-
-                new_child = ChildRegistration(
-                    child_name=child_name,
-                    father_name=father_name,
-                    admission_date=admission_date,
-                    admission_location=admission_location,
-                    child_photo=filename,
-                    photo_path=file_path
-                )
-                db.session.add(new_child)
-                db.session.commit()
-                print("Child added successfully to DB!")
-                flash(f"Child {child_name} registered successfully!", "success")
-
-            elif form_type == "case_history":
-                try:
-                    # Ensure childId is provided and is valid
-                    child_id = request.form.get("childId")
-                    if not child_id or not child_id.isdigit():
-                        flash("Error: Child ID is required for Case History.", "danger")
-                        return redirect(url_for("dashboard"))
-
-                    # Convert child_id to integer
-                    child_id = int(child_id)
-
-                    # Ensure the child exists in the database
-                    child = ChildRegistration.query.get(child_id)
-
-                    if not child:
-                        flash("Error: Child does not exist.", "danger")
-                        return redirect(url_for("dashboard"))
-
-                    # Extract therapeutic history checkboxes (if any)
-                    therapeutic_history = request.form.getlist("therapeuticHistory[]")
-                    therapeutic_history_str = ", ".join(therapeutic_history) if therapeutic_history else "None"
-
-                    new_case = CaseHistory(
-                        child_id=child_id,
-                        name=request.form["childName"],
-                        gender=request.form["childGender"],
-                        age=int(request.form["childAge"]),
-                        admission_source=request.form["admissionSource"],
-                        abuse_status=request.form.get("abuseStatus", "N/A"),
-                        family_history=request.form.get("familyHistory", ""),
-                        medical_history=request.form.get("medicalHistory", ""),
-                        psychological_history=request.form.get("psychologicalHistory", ""),
-                    )
-                    db.session.add(new_case)
-                    db.session.commit()
-                    flash("Case history recorded successfully!", "success")
-
-                except Exception as e:
-                    db.session.rollback()
-                    print("Error:", e)
-                    flash("Error saving Case History: " + str(e), "danger")
-
-            elif form_type == "counselling":
-                new_counselling = CounsellingSessions(
-                    child_id=request.form["childId"],
-                    counsellor_name=request.form["counsellorName"],
-                    session_date=datetime.strptime(request.form["sessionDate"], "%Y-%m-%d").date(),
-                    session_notes=request.form["counsellingRemarks"],
-                    outcomes=request.form["counsellingOutcomes"]
-                )
-                db.session.add(new_counselling)
-                db.session.commit()
-                flash("Counselling session recorded successfully!", "success")
-
-            elif form_type == "individual_session":
-                new_session = IndividualSessions(
-                    session_name=request.form["sessionName"],
-                    session_date=datetime.strptime(request.form["sessionDate"], "%Y-%m-%d").date(),
-                    session_details=request.form["sessionDetails"]
-                )
-                db.session.add(new_session)
-                db.session.commit()
-                flash("Individual session recorded successfully!", "success")
-
-            elif form_type == "group_session":
-                new_group = GroupSessions(
-                    child_one_name=request.form["child1Name"],
-                    child_two_name=request.form.get("child2Name", ""),
-                    child_three_name=request.form.get("child3Name", ""),
-                    child_four_name=request.form.get("child4Name", ""),
-                    session_details=request.form["groupSessionDetails"]
-                )
-                db.session.add(new_group)
-                db.session.commit()
-                flash("Group session recorded successfully!", "success")
-
-            elif form_type == "family_counselling":
-                new_family = FamilyCounselling(
-                    family_name=request.form["familyName"],
-                    father_name=request.form["fatherNameFamily"],
-                    mother_name=request.form["motherNameFamily"],
-                    session_details=request.form["familySessionDetails"]
-                )
-                db.session.add(new_family)
-                db.session.commit()
-                flash("Family counselling recorded successfully!", "success")
-
-            elif form_type == "staff_counselling":
-                new_staff = StaffCounselling(
-                    staff_role=request.form["staffRole"],
-                    session_activity=request.form["sessionActivity"]
-                )
-                db.session.add(new_staff)
-                db.session.commit()
-                flash("Staff counselling recorded successfully!", "success")
-
-            elif form_type == "cpi_visit":
-                new_cpi = CpiVisits(
-                    visit_date=datetime.strptime(request.form["cpiDate"], "%Y-%m-%d").date()
-                )
-                db.session.add(new_cpi)
-                db.session.commit()
-                flash("CPI visit recorded successfully!", "success")
-
-            elif form_type == "csp_visit":
-                new_csp = CspVisits(
-                    visit_date=datetime.strptime(request.form["cspDate"], "%Y-%m-%d").date()
-                )
-                db.session.add(new_csp)
-                db.session.commit()
-                flash("CSP visit recorded successfully!", "success")
-
-            elif form_type == "initial_assessment":
-                try:
-                    child_id = request.form.get("childId")
-                    if not child_id:
-                        flash("Error: Child ID is required for Initial Assessment.", "danger")
-                        return redirect(url_for("dashboard"))
-
-                    child_id = int(child_id)
-                    child = db.session.get(ChildRegistration, child_id)
-                    if not child:
-                        flash("Error: Child does not exist.", "danger")
-                        return redirect(url_for("dashboard"))
-
-                    registration_no = request.form["initialRegistrationNo"]
-                    gender = request.form["initialGender"]
-                    age = int(request.form["initialAge"]) if request.form["initialAge"] else None
-                    religion = request.form["initialReligion"]
-                    education = request.form["initialEducation"]
-                    category = request.form["initialcatagory"]
-
-                    birth_order = request.form.get("initialBirthOrder", "")
-                    repeater = request.form.get("initialRepeater", "")
-                    occupation = request.form.get("initialOccupation", "")
-                    father_name = request.form["initialFamilyHistoryFatherName"]
-                    father_occupation = request.form.get("initialFamilyHistoryFatherOccupation", "")
-                    mother_name = request.form["initialFamilyHistoryMotherName"]
-                    mother_occupation = request.form.get("initialFamilyHistoryMotherOccupation", "")
-                    siblings_count = int(request.form["initialFamilyHistorySiblings"]) if request.form["initialFamilyHistorySiblings"] else 0
-                    siblings_details = request.form.get("initialFamilyHistorySiblingsDetails", "")
-                    relations_with_parents = request.form.get("initialFamilyHistoryRelationsWithParents", "")
-                    home_address = request.form["initialHomeAddress"]
-                    contact_no = request.form["initialContactNo"]
-                    abuse_history = request.form.get("initialAbuseHistory", "")
-                    significant_complaint = request.form.get("initialSignificantComplaint", "")
-                    work_history = request.form.get("initialWorkHistory", "")
-                    remarks = request.form.get("initialRemarks", "")
-                    forward_to = request.form.get("initialForwardTo", None)
-
-                    new_assessment = InitialAssessment(
-                        child_id=child_id,
-                        registration_no=registration_no,
-                        gender=gender,
-                        age=age,
-                        religion=religion,
-                        education=education,
-                        birth_order=birth_order,
-                        repeater=repeater,
-                        occupation=occupation,
-                        category=category,
-                        father_name=father_name,
-                        father_occupation=father_occupation,
-                        mother_name=mother_name,
-                        mother_occupation=mother_occupation,
-                        siblings_count=siblings_count,
-                        siblings_details=siblings_details,
-                        relations_with_parents=relations_with_parents,
-                        home_address=home_address,
-                        contact_no=contact_no,
-                        abuse_history=abuse_history,
-                        significant_complaint=significant_complaint,
-                        work_history=work_history,
-                        remarks=remarks,
-                        forward_to=forward_to
-                    )
-                    db.session.add(new_assessment)
-                    db.session.commit()
-                    flash("Initial Assessment recorded successfully!", "success")
-
-                except Exception as e:
-                    db.session.rollback()
-                    print("Error:", e)
-                    flash("Error saving Initial Assessment: " + str(e), "danger")
-
-            else:
-                flash("Unknown form type submitted.", "danger")
-
-        except Exception as e:
-            db.session.rollback()
-            print("Error:", e)
-            flash("Error processing form: " + str(e), "danger")
-
-        return redirect(url_for("dashboard"))
-
-    # ---- NEW LINE: fetch children for any forms that might need them
-    children = ChildRegistration.query.all()
-    # Finally, render the dashboard if GET or after POST
-    return render_template("dashboard.html", children=children)
-
-@app.route("/logout")
+@app.route("/logout", methods=["POST"])
 def logout():
-    session.pop("user", None)
-    session.pop("role", None)
-    flash("Logged out successfully!", "info")
+    session.clear()
+    flash("You are signed out.", "good")
     return redirect(url_for("login"))
 
-#############################
-# ADMIN DASHBOARD ROUTE
-#############################
-@app.route("/admin_dashboard")
-def admin_dashboard():
-    if "user" not in session or session.get("role") != "admin":
-        flash("Access Denied!", "danger")
-        return redirect(url_for("login"))
-    return render_template("admin_dashboard.html")
 
-#############################
-# ADMIN - MANAGE FORMS
-#############################
-@app.route("/admin/manage_forms/<form_type>")
-def manage_forms(form_type):
-    if "user" not in session or session.get("role") != "admin":
-        return redirect(url_for("login"))
+# ---------- the app ----------
 
-    form_models = {
-        "child_registration": ChildRegistration,
-        "initial_assessment": InitialAssessment,
-        "case_history": CaseHistory,
-        "counselling_sessions": CounsellingSessions,
-        "individual_sessions": IndividualSessions,
-        "group_sessions": GroupSessions,
-        "family_counselling": FamilyCounselling,
-        "staff_counselling": StaffCounselling,
-        "cpi_visits": CpiVisits,
-        "csp_visits": CspVisits
-    }
+@app.route("/dashboard")
+@signed_in
+def overview():
+    kids = children_by_id()
+    today = date.today().replace(day=1)
+    months = []
+    for back in range(11, -1, -1):
+        year, month = divmod(today.year * 12 + today.month - 1 - back, 12)
+        months.append((f"{year}-{month + 1:02d}", date(year, month + 1, 1).strftime("%b")))
+    admitted = Counter(c["admission_date"][:7] for c in kids.values())
+    places = Counter(c["admission_location"] for c in kids.values()).most_common(5)
+    everything = activity(kids)
+    seen = {r.get("child_id") for k in ("counselling_sessions", "individual_sessions") for r in store.load(k)
+            if when(k, r) >= (date.today() - timedelta(days=30)).isoformat()}
+    waiting = [c for c in kids.values() if c["id"] not in seen]
+    stats = [("Children in care", len(kids)),
+             ("Counselling sessions", len(store.load("counselling_sessions"))),
+             ("One-to-one and group", len(store.load("individual_sessions")) + len(store.load("group_sessions"))),
+             ("Official visits", len(store.load("cpi_visits")) + len(store.load("csp_visits")))]
+    return render_template("overview.html", stats=stats, months=[(label, admitted.get(key, 0)) for key, label in months],
+                           places=places, recent=everything[:8], waiting=waiting[:5], waiting_total=len(waiting))
 
-    model = form_models.get(form_type)
-    if not model:
-        flash("Invalid form type!", "danger")
-        return redirect(url_for("admin_dashboard"))
 
-    records = model.query.all()
-    return render_template("manage_forms.html", records=records, form_type=form_type)
+@app.route("/children")
+@signed_in
+def children():
+    sessions = Counter(r.get("child_id") for k in ("counselling_sessions", "individual_sessions") for r in store.load(k))
+    kids = sorted(store.load("child_registration"), key=lambda c: c["admission_date"], reverse=True)
+    return render_template("children.html", children=kids, sessions=sessions,
+                           places=sorted({c["admission_location"] for c in kids}))
 
-@app.route("/admin/edit_form/<form_type>/<int:record_id>", methods=["GET", "POST"])
-def edit_form(form_type, record_id):
-    if "user" not in session or session.get("role") != "admin":
-        return redirect(url_for("login"))
 
-    form_models = {
-        "child_registration": ChildRegistration,
-        "initial_assessment": InitialAssessment,  # <-- ADD THIS
-        "case_history": CaseHistory,
-        "counselling_sessions": CounsellingSessions,  # <-- AND THIS
-        "individual_sessions": IndividualSessions,
-        "group_sessions": GroupSessions,
-        "family_counselling": FamilyCounselling,
-        "staff_counselling": StaffCounselling,
-        "cpi_visits": CpiVisits,
-        "csp_visits": CspVisits
-    }
+@app.route("/children/<int:child_id>")
+@signed_in
+def child(child_id):
+    kids = children_by_id()
+    if child_id not in kids:
+        abort(404)
+    timeline = activity(kids, child_id)
+    done = {item["kind"] for item in timeline}
+    steps = [(TYPES[k]["title"], k in done, k) for k in ("child_registration", "initial_assessment", "case_history", "counselling_sessions", "family_counselling")]
+    return render_template("child.html", child=kids[child_id], timeline=timeline, steps=steps)
 
-    model = form_models.get(form_type)
-    record = model.query.get_or_404(record_id)
 
+@app.route("/children/<int:child_id>/report.pdf")
+@admin_only
+def child_report(child_id):
+    kids = children_by_id()
+    if child_id not in kids:
+        abort(404)
+    blocks = [(f"{item['type']['title']} - {pretty(item['date'])}",
+               [(f["label"], show(f, item["record"], kids)) for f in fields(item["kind"]) if f["type"] != "photo"])
+              for item in reversed(activity(kids, child_id))]
+    return send_file(reports.build(f"Case file: {kids[child_id]['child_name']}", blocks), mimetype="application/pdf",
+                     as_attachment=True, download_name=f"case_file_{child_id}.pdf")
+
+
+@app.route("/photo/<name>")
+@signed_in
+def photo(name):
+    return send_from_directory(store.PHOTOS, name)
+
+
+@app.route("/new")
+@signed_in
+def new():
+    return render_template("new.html", child=request.args.get("child", type=int))
+
+
+@app.route("/new/<kind>", methods=["GET", "POST"])
+@signed_in
+def add(kind):
+    info = known(kind)
+    values, errors = {"child_id": request.args.get("child", type=int)}, {}
     if request.method == "POST":
-        for field in request.form:
-            setattr(record, field, request.form[field])
-        db.session.commit()
-        flash("Record updated successfully!", "success")
-        return redirect(url_for("manage_forms", form_type=form_type))
+        values, errors = read_form(kind)
+        if not errors:
+            keep_photo(values)
+            record = store.add(kind, {**values, "added_by": g.user["username"]})
+            flash(f"{info['title']} saved.", "good")
+            target = record["id"] if kind == "child_registration" else record.get("child_id")
+            return redirect(url_for("child", child_id=target) if target else url_for("new"))
+    return render_template("form.html", kind=kind, info=info, values=values, errors=errors,
+                           children=store.load("child_registration"), editing=None)
 
-    return render_template("edit_form.html", record=record, form_type=form_type)
 
-@app.route("/admin/delete_form/<form_type>/<int:record_id>")
-def delete_form(form_type, record_id):
-    if "user" not in session or session.get("role") != "admin":
-        return redirect(url_for("login"))
+@app.route("/records/<kind>")
+@admin_only
+def records(kind):
+    info, kids = known(kind), children_by_id()
+    columns = [f for f in fields(kind) if f["type"] not in ("photo", "long", "child", "many") and f["name"] not in ("child_name",)][:3]
+    rows = [{"id": r["id"], "subject": subject(kind, r, kids), "date": when(kind, r),
+             "cells": [show(f, r, kids) for f in columns if f["type"] != "date"]}
+            for r in store.load(kind)]
+    rows.sort(key=lambda r: r["date"], reverse=True)
+    return render_template("records.html", kind=kind, info=info, rows=rows, columns=[f["label"] for f in columns if f["type"] != "date"])
 
-    form_models = {
-        "child_registration": ChildRegistration,
-        "initial_assessment": InitialAssessment,  # <-- ADD THIS
-        "case_history": CaseHistory,
-        "counselling_sessions": CounsellingSessions,  # <-- AND THIS
-        "individual_sessions": IndividualSessions,
-        "group_sessions": GroupSessions,
-        "family_counselling": FamilyCounselling,
-        "staff_counselling": StaffCounselling,
-        "cpi_visits": CpiVisits,
-        "csp_visits": CspVisits
-    }
-    model = form_models.get(form_type)
-    record = model.query.get_or_404(record_id)
-    db.session.delete(record)
-    db.session.commit()
-    flash("Record deleted successfully!", "success")
-    return redirect(url_for("manage_forms", form_type=form_type))
 
-@app.route("/admin/generate_pdf/<form_type>/<int:record_id>")
-def generate_pdf(form_type, record_id):
-    if "user" not in session or session.get("role") != "admin":
-        return redirect(url_for("login"))
+@app.route("/records/<kind>/<int:record_id>/edit", methods=["GET", "POST"])
+@admin_only
+def edit(kind, record_id):
+    info, record = known(kind), store.get(kind, record_id)
+    if not record:
+        abort(404)
+    values, errors = record, {}
+    if request.method == "POST":
+        values, errors = read_form(kind, record)
+        if not errors:
+            keep_photo(values)
+            store.update(kind, record_id, values)
+            flash("Changes saved.", "good")
+            return redirect(url_for("records", kind=kind))
+    return render_template("form.html", kind=kind, info=info, values=values, errors=errors,
+                           children=store.load("child_registration"), editing=record_id)
 
-    form_models = {
-        "child_registration": ChildRegistration,
-        "initial_assessment": InitialAssessment,  # <-- ADD THIS
-        "case_history": CaseHistory,
-        "counselling_sessions": CounsellingSessions,  # <-- AND THIS
-        "individual_sessions": IndividualSessions,
-        "group_sessions": GroupSessions,
-        "family_counselling": FamilyCounselling,
-        "staff_counselling": StaffCounselling,
-        "cpi_visits": CpiVisits,
-        "csp_visits": CspVisits
-    }
-    model = form_models.get(form_type)
-    record = model.query.get_or_404(record_id)
 
-    # Create a byte-stream buffer for PDF
-    buffer = io.BytesIO()
-    pdf = canvas.Canvas(buffer, pagesize=letter)
+@app.route("/records/<kind>/<int:record_id>/delete", methods=["POST"])
+@admin_only
+def remove(kind, record_id):
+    known(kind)
+    with store.lock:
+        store.delete(kind, record_id)
+        if kind == "child_registration":  # a child's records go with them
+            for other in TYPES:
+                rows = store.load(other)
+                kept = [r for r in rows if r.get("child_id") != record_id]
+                for r in kept:
+                    if record_id in (r.get("child_ids") or []):
+                        r["child_ids"].remove(record_id)
+                if other != kind:
+                    store.save(other, kept)
+    flash("Record deleted.", "good")
+    return redirect(url_for("records", kind=kind))
 
-    # Write PDF Title
-    pdf.setFont("Helvetica-Bold", 14)
-    pdf.drawString(200, 750, f"{form_type.replace('_', ' ').title()} Record")
 
-    # Write Record Data
-    y = 720
-    pdf.setFont("Helvetica", 12)
-    for field, value in record.__dict__.items():
-        if not field.startswith("_"):
-            pdf.drawString(100, y, f"{field}: {value}")
-            y -= 20
+@app.route("/records/<kind>/<int:record_id>/report.pdf")
+@admin_only
+def record_report(kind, record_id):
+    info, record, kids = known(kind), store.get(kind, record_id), children_by_id()
+    if not record:
+        abort(404)
+    blocks = [(heading, [(f["label"], show(f, record, kids)) for f in group if f["type"] != "photo"]) for heading, group in info["sections"]]
+    return send_file(reports.build(f"{info['title']}: {subject(kind, record, kids)}", blocks), mimetype="application/pdf",
+                     as_attachment=True, download_name=f"{kind}_{record_id}.pdf")
 
-    pdf.showPage()
-    pdf.save()
-    buffer.seek(0)
 
-    # Create Flask Response with PDF
-    response = make_response(buffer.getvalue())
-    response.headers["Content-Disposition"] = f"attachment; filename={form_type}_record_{record.id}.pdf"
-    response.mimetype = "application/pdf"
+@app.route("/records/<kind>.csv")
+@admin_only
+def export(kind):
+    known(kind)
+    kids, out = children_by_id(), io.StringIO()
+    writer = csv.writer(out)
+    shown = [f for f in fields(kind) if f["type"] != "photo"]
+    writer.writerow(["ID"] + [f["label"] for f in shown])
+    for record in store.load(kind):
+        cells = [show(f, record, kids) for f in shown]
+        writer.writerow([record["id"]] + ["'" + c if c[:1] in "=+-@" else c for c in cells])  # no spreadsheet formulas
+    return send_file(io.BytesIO(out.getvalue().encode("utf-8-sig")), mimetype="text/csv", as_attachment=True, download_name=f"{kind}.csv")
 
-    return response
+
+@app.route("/staff", methods=["GET", "POST"])
+@admin_only
+def staff():
+    if request.method == "POST":
+        user = store.get("users", request.form.get("id", type=int))
+        if user and user["role"] != "admin":
+            if request.form.get("action") == "remove":
+                store.delete("users", user["id"])
+                flash(f"{user['username']} removed.", "good")
+            else:
+                store.update("users", user["id"], {"active": not user["active"]})
+                flash(f"{user['username']} {'paused' if user['active'] else 'approved'}.", "good")
+        return redirect(url_for("staff"))
+    return render_template("staff.html", people=users())
+
+
+@app.errorhandler(403)
+@app.errorhandler(404)
+@app.errorhandler(413)
+def problem(error):
+    text = {403: "Only the admin can open this page.", 404: "We could not find that page.", 413: "That picture is over 5 MB."}[error.code]
+    return render_template("error.html", code=error.code, text=text), error.code
+
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    port = int(os.environ.get("PORT", 5055))
+    print(f"Child Bearu is running at http://127.0.0.1:{port}")
+    app.run(host="127.0.0.1", port=port, debug=False)

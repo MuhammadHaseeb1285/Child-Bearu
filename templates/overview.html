@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Overview{% endblock %}
+{% block main %}
+<div class="pagehead">
+  <div><p class="eyebrow">{{ pretty(today) }}</p><h1>Good to see you, {{ user.username }}.</h1></div>
+  <div><a class="btn" href="{{ url_for('add', kind='child_registration') }}">Admit a child</a><a class="btn ghost" href="{{ url_for('new') }}">Add a record</a></div>
+</div>
+<section class="stats">
+  {% for label, value in stats %}<div class="stat reveal s{{ loop.index }}"><b data-count="{{ value }}">0</b><span>{{ label }}</span></div>{% endfor %}
+</section>
+<section class="grid two">
+  <div class="card">
+    <h2>Admissions, last 12 months</h2>
+    {% set most = [months|map(attribute=1)|max, 1]|max %}
+    <div class="columns">{% for label, value in months %}<div title="{{ label }}: {{ value }}"><em>{{ value if value }}</em><i style="height:{{ value / most * 130 }}px"></i><span>{{ label }}</span></div>{% endfor %}</div>
+  </div>
+  <div class="card">
+    <h2>Where children were admitted from</h2>
+    {% for place, value in places %}<div class="bar"><span>{{ place }}</span><i style="width:{{ value / places[0][1] * 100 }}%"></i><b>{{ value }}</b></div>
+    {% else %}<p class="empty">No admissions yet.</p>{% endfor %}
+  </div>
+</section>
+<section class="grid wide">
+  <div class="card">
+    <h2>Latest in the casebook</h2>
+    <ul class="feed">
+      {% for item in recent %}
+      <li><i class="dot {{ item.type.colour }}"></i><div><b>{{ item.subject }}</b><span>{{ item.type.title }}</span><p>{{ item.summary|truncate(110) }}</p></div><time>{{ pretty(item.date) }}</time></li>
+      {% else %}<li class="empty">Nothing recorded yet.</li>{% endfor %}
+    </ul>
+  </div>
+  <div class="card soft">
+    <h2>May need attention</h2>
+    <p class="hint">{{ waiting_total }} {{ 'child has' if waiting_total == 1 else 'children have' }} had no one-to-one or counselling session in 30 days.</p>
+    {% for c in waiting %}<a class="person" href="{{ url_for('child', child_id=c.id) }}"><span class="face c{{ c.id % 5 }}">{{ c.child_name[0] }}</span><span><b>{{ c.child_name }}</b><small>Admitted {{ pretty(c.admission_date) }}</small></span></a>{% endfor %}
+  </div>
+</section>
+{% endblock %}

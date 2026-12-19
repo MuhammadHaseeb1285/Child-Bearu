@@ -1,0 +1,20 @@
+[
+  {
+    "id": 1,
+    "staff_role": "Teacher",
+    "session_activity": "Handling difficult moments calmly in class.",
+    "created_at": "2026-12-05T10:00:00"
+  },
+  {
+    "id": 2,
+    "staff_role": "Attendant",
+    "session_activity": "Night routine and listening skills.",
+    "created_at": "2026-11-05T10:00:00"
+  },
+  {
+    "id": 3,
+    "staff_role": "Manager",
+    "session_activity": "Workload and wellbeing check-in.",
+    "created_at": "2026-10-06T10:00:00"
+  }
+]

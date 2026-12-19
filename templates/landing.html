@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}A safe place to grow{% endblock %}
+{% block body %}landing{% endblock %}
+{% block main %}
+<section class="hero">
+  <div>
+    <p class="eyebrow">Child protection and care</p>
+    <h1>Every child's story,<br>kept <em>safe</em> and whole.</h1>
+    <p class="lead">From the day a child arrives to every session after it, Child Bearu keeps one clear record, so the people caring for them never lose the thread.</p>
+    <p class="actions"><a class="btn big" href="{{ url_for('login') }}">Open the casebook</a><a class="btn ghost big" href="{{ url_for('register') }}">Request an account</a></p>
+  </div>
+  <svg class="scene" viewBox="0 0 600 520" role="img" aria-label="Two children flying a kite beside a tree">
+    <circle cx="300" cy="260" r="240" fill="#f9e7c4"/>
+    <circle class="sun" cx="455" cy="130" r="48" fill="#f2a33c"/>
+    <path d="M62 360q120-90 250-20t228-10a240 240 0 0 1-478 30z" fill="#9fc79a"/>
+    <path d="M80 402q150-70 250-18t196-8a240 240 0 0 1-446 26z" fill="#0f6b66"/>
+    <g class="tree"><path d="M165 372V250" stroke="#7a5238" stroke-width="16" stroke-linecap="round"/><path d="M165 300l-32-32M165 282l30-28" stroke="#7a5238" stroke-width="8" stroke-linecap="round"/>
+      <g fill="#2f8f6b"><circle cx="165" cy="200" r="62"/><circle cx="118" cy="236" r="42"/><circle cx="214" cy="232" r="46"/></g>
+      <g fill="#e8664f"><circle cx="140" cy="200" r="7"/><circle cx="192" cy="182" r="7"/><circle cx="208" cy="244" r="7"/><circle cx="112" cy="244" r="7"/></g></g>
+    <g class="kite"><path d="M355 252Q390 190 420 150" stroke="#17323a" stroke-width="1.5" fill="none"/><path d="M420 92l34 38-30 48-34-40z" fill="#e8664f"/><path d="M420 92l4 86M390 138l64-8" stroke="#fbf6ee" stroke-width="2"/><path d="M424 178q14 20-4 34t4 30" stroke="#17323a" stroke-width="1.5" fill="none"/><path d="M416 206l14 8-13 7zM418 236l14 7-13 8z" fill="#f2a33c"/></g>
+    <g><circle cx="330" cy="292" r="19" fill="#c98d68"/><path d="M311 290q6-28 36-18l-2 10q-18-4-34 8z" fill="#2b1d17"/><path d="M312 372q0-58 20-58t20 58z" fill="#f2a33c"/><path d="M340 322l16-68" stroke="#c98d68" stroke-width="8" stroke-linecap="round"/><path d="M322 368v26M342 368v26" stroke="#17323a" stroke-width="8" stroke-linecap="round"/></g>
+    <g><circle cx="262" cy="316" r="16" fill="#a86f4e"/><path d="M246 314q4-24 32-12l4 26q-10-20-36-14z" fill="#2b1d17"/><path d="M246 386q0-52 16-52t20 52z" fill="#e8664f"/><path d="M274 345l24-20M252 345l-18 20" stroke="#a86f4e" stroke-width="7" stroke-linecap="round"/><path d="M256 384v18M272 384v18" stroke="#17323a" stroke-width="7" stroke-linecap="round"/></g>
+  </svg>
+</section>
+<section class="band">
+  <div><b data-count="{{ counts.child_registration }}">0</b><span>children on record</span></div>
+  <div><b data-count="{{ counts.counselling_sessions + counts.individual_sessions }}">0</b><span>one-to-one sessions</span></div>
+  <div><b data-count="{{ counts.group_sessions }}">0</b><span>group activities</span></div>
+  <div><b data-count="{{ counts.cpi_visits + counts.csp_visits }}">0</b><span>official visits logged</span></div>
+</section>
+<section class="path">
+  <p class="eyebrow">How a child's file grows</p>
+  <h2>One thread, from arrival to going home</h2>
+  <ol>
+    <li class="reveal"><i>1</i><h3>Arrival</h3><p>Registration with name, place and date of admission, and a photograph kept private.</p></li>
+    <li class="reveal"><i>2</i><h3>Understanding</h3><p>Initial assessment and case history: family, health and what the child has been through.</p></li>
+    <li class="reveal"><i>3</i><h3>Healing</h3><p>Counselling, one-to-one and group sessions, each with notes and outcomes.</p></li>
+    <li class="reveal"><i>4</i><h3>Family</h3><p>Meetings with parents and relatives, alongside official CPI and CSP visits.</p></li>
+  </ol>
+</section>
+<footer class="foot">Child Bearu · Records are confidential and open only to approved staff.</footer>
+{% endblock %}

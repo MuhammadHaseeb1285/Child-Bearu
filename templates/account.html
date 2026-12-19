@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% set titles = {'login': 'Sign in', 'register': 'Request an account', 'setup': 'First-time setup'} %}
+{% block title %}{{ titles[mode] }}{% endblock %}
+{% block main %}
+<section class="account">
+  <aside>
+    <p class="eyebrow">Child Bearu</p>
+    <h2>Care starts with<br>paying attention.</h2>
+    <p>These records belong to children. Sign in only on a computer you trust, and sign out when you leave it.</p>
+  </aside>
+  <form method="post" class="card">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h1>{{ titles[mode] }}</h1>
+    {% if mode == 'setup' %}<p class="hint">Choose the password for the <b>admin</b> account. This is asked only once.</p>
+    {% else %}<label>Username<input name="username" autocomplete="username" required autofocus></label>{% endif %}
+    <label>Password
+      <span class="password"><input type="password" name="password" autocomplete="{{ 'current-password' if mode == 'login' else 'new-password' }}" required {{ 'minlength=8' if mode != 'login' }}><button type="button" data-reveal>Show</button></span>
+    </label>
+    <button class="btn big">{{ {'login': 'Sign in', 'register': 'Send request', 'setup': 'Create admin'}[mode] }}</button>
+    {% if mode == 'login' %}<p class="hint">New here? <a href="{{ url_for('register') }}">Request an account</a></p>
+    {% elif mode == 'register' %}<p class="hint">Already approved? <a href="{{ url_for('login') }}">Sign in</a></p>{% endif %}
+  </form>
+</section>
+{% endblock %}
